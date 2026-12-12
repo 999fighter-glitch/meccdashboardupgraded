@@ -160,3 +160,29 @@ export interface CaseLogItem {
   createdAt: string;
   completedAt?: string;
 }
+
+export type UserRole = 'ADMIN' | 'MECC';
+
+export interface AuthSession {
+  role: UserRole;
+  displayName: string;
+  identifier: string;
+  uid?: string;
+  photoURL?: string;
+  authMethod: 'google' | 'credentials';
+  loginAt: string;
+}
+
+export interface MeccCredentials {
+  userId: string;
+  password: string;
+}
+
+export interface AuthorizedEmailItem {
+  id: string;
+  email: string;
+  label: string;
+  addedByUid?: string;
+  isPrimary?: boolean;
+}
+

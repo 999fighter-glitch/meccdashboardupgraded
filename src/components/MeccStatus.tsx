@@ -25,7 +25,9 @@ import {
   Building2,
   ChevronRight,
   LayoutGrid,
-  List
+  List,
+  Trash2,
+  X
 } from 'lucide-react';
 import { 
   Shift, 
@@ -63,6 +65,7 @@ export const MeccStatus: React.FC<MeccStatusProps> = ({
   const [showPreview, setShowPreview] = useState(false);
   const [copied, setCopied] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [showClearNamesConfirm, setShowClearNamesConfirm] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
 
@@ -158,20 +161,63 @@ export const MeccStatus: React.FC<MeccStatusProps> = ({
     showToast('Semua pasukan telah ditetapkan kepada SIAP SEDIA');
   };
 
+  const handleClearSingleTeamResponders = (team: MeccTeam) => {
+    setMeccStatuses(prev => {
+      const existing = prev[team.id] || {
+        status: team.defaultStatus,
+        ppp: '',
+        driver: '',
+        vehicle: team.defaultVehicle || '',
+        notes: ''
+      };
+      return {
+        ...prev,
+        [team.id]: {
+          ...existing,
+          ppp: '',
+          driver: '',
+          crew: ''
+        }
+      };
+    });
+    showToast(`Nama PPP & pemandu bagi ${team.name} telah dikosongkan`);
+  };
+
+  const handleClearAllResponders = () => {
+    setMeccStatuses(prev => {
+      const updated: Record<string, MeccTeamStatus> = {};
+      meccTeams.forEach(t => {
+        const existing = prev[t.id];
+        updated[t.id] = {
+          status: existing ? existing.status : t.defaultStatus,
+          ppp: '',
+          driver: '',
+          crew: '',
+          vehicle: existing ? existing.vehicle : (t.defaultVehicle || ''),
+          notes: existing ? existing.notes : ''
+        };
+      });
+      return updated;
+    });
+    setShowClearNamesConfirm(false);
+    showToast('Semua nama responder & pemandu MECC telah dikosongkan');
+  };
+
   const handleReset = () => {
     const fresh: Record<string, MeccTeamStatus> = {};
     meccTeams.forEach(t => {
       fresh[t.id] = {
         status: t.defaultStatus,
-        ppp: t.defaultPpp || '',
-        driver: t.defaultDriver || '',
+        ppp: '',
+        driver: '',
+        crew: '',
         vehicle: t.defaultVehicle || '',
         notes: ''
       };
     });
     setMeccStatuses(fresh);
     setShowResetConfirm(false);
-    showToast('Borang status MECC telah diset semula');
+    showToast('Borang status & semua nama responder MECC telah diset semula');
   };
 
   // WhatsApp Message Generator for MECC
@@ -327,27 +373,48 @@ export const MeccStatus: React.FC<MeccStatusProps> = ({
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2 flex items-center gap-1.5">
               <User size={14} className="text-emerald-600" /> Nama Pelapor / Pegawai MECC
             </label>
-            <input 
-              type="text"
-              placeholder="Contoh: PPP MUHAIMIN"
-              value={reporter}
-              onChange={(e) => setReporter(e.target.value)}
-              className="w-full py-2.5 px-4 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium focus:ring-2 focus:ring-amber-500 focus:outline-none uppercase"
-            />
+            <div className="relative">
+              <input 
+                type="text"
+                placeholder="Contoh: PPP MUHAIMIN"
+                value={reporter}
+                onChange={(e) => setReporter(e.target.value)}
+                className="w-full py-2.5 pl-4 pr-9 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium focus:ring-2 focus:ring-amber-500 focus:outline-none uppercase"
+              />
+              {reporter && (
+                <button
+                  type="button"
+                  onClick={() => setReporter('')}
+                  title="Kosongkan Nama Pelapor"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-amber-600 hover:bg-slate-200/60 transition-colors"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
           </div>
 
         </div>
 
         {/* Action Toolbar */}
         <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
+              type="button"
               onClick={handleSetAllReady}
               className="px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200 transition-colors flex items-center gap-1.5"
             >
               <CheckCircle2 size={15} /> Set Semua Siap Sedia
             </button>
             <button
+              type="button"
+              onClick={() => setShowClearNamesConfirm(true)}
+              className="px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 transition-colors flex items-center gap-1.5"
+            >
+              <Trash2 size={15} /> Clear Semua Nama Responder
+            </button>
+            <button
+              type="button"
               onClick={() => setShowResetConfirm(true)}
               className="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 transition-colors flex items-center gap-1.5"
             >
@@ -447,6 +514,7 @@ export const MeccStatus: React.FC<MeccStatusProps> = ({
                           <th className="py-3 px-3 min-w-[150px]">Pemandu Ambulans</th>
                           <th className="py-3 px-3 min-w-[140px]">No. Plat Kenderaan</th>
                           <th className="py-3 px-3.5 min-w-[180px]">Catatan / Lokasi</th>
+                          <th className="py-3 px-3 text-right min-w-[90px]">Tindakan</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 text-xs">
@@ -460,6 +528,7 @@ export const MeccStatus: React.FC<MeccStatusProps> = ({
                           };
 
                           const cfg = MECC_STATUS_CONFIG[current.status] || MECC_STATUS_CONFIG.SIAP_SEDIA;
+                          const hasResponderNames = Boolean(current.ppp.trim() || current.driver.trim());
 
                           return (
                             <tr 
@@ -549,6 +618,22 @@ export const MeccStatus: React.FC<MeccStatusProps> = ({
                                   className="w-full text-xs py-1.5 px-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:ring-1 focus:ring-amber-500 focus:outline-none text-slate-700"
                                 />
                               </td>
+
+                              {/* Clear Responder Action */}
+                              <td className="py-3 px-3 text-right">
+                                {hasResponderNames ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleClearSingleTeamResponders(team)}
+                                    title="Kosongkan nama PPP & Pemandu pasukan ini"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-rose-600 hover:text-white bg-rose-50 hover:bg-rose-600 border border-rose-200 transition-colors whitespace-nowrap"
+                                  >
+                                    <X size={12} /> Clear
+                                  </button>
+                                ) : (
+                                  <span className="text-[11px] text-slate-300 font-mono">—</span>
+                                )}
+                              </td>
                             </tr>
                           );
                         })}
@@ -633,6 +718,17 @@ export const MeccStatus: React.FC<MeccStatusProps> = ({
 
                         {/* Detail Inputs */}
                         <div className="mt-4 space-y-2.5">
+                          {(current.ppp.trim() || current.driver.trim()) && (
+                            <div className="flex justify-end">
+                              <button
+                                type="button"
+                                onClick={() => handleClearSingleTeamResponders(team)}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold text-rose-600 hover:text-white bg-rose-50 hover:bg-rose-600 border border-rose-200 transition-colors"
+                              >
+                                <X size={11} /> Clear Nama Responder
+                              </button>
+                            </div>
+                          )}
                           
                           {/* PPP / Paramedik */}
                           <div>
@@ -788,6 +884,39 @@ export const MeccStatus: React.FC<MeccStatusProps> = ({
         </div>
       )}
 
+      {/* Clear All Responder Names Confirmation Modal */}
+      {showClearNamesConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
+              <AlertTriangle size={24} />
+            </div>
+            <div className="text-center space-y-1">
+              <h3 className="text-lg font-black text-slate-900">Clear Semua Nama Responder MECC?</h3>
+              <p className="text-xs text-slate-500">
+                Semua nama PPP/Paramedik dan Pemandu pada setiap pasukan MECC akan dikosongkan. Status kesiapsiagaan dan no. plat kenderaan pasukan akan dikekalkan.
+              </p>
+            </div>
+            <div className="flex items-center justify-center gap-3 pt-3">
+              <button
+                type="button"
+                onClick={() => setShowClearNamesConfirm(false)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleClearAllResponders}
+                className="px-5 py-2 rounded-xl text-xs font-bold bg-rose-600 text-white hover:bg-rose-700 shadow-md"
+              >
+                Ya, Clear Semua Nama
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Reset Confirmation Modal */}
       {showResetConfirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
@@ -798,17 +927,19 @@ export const MeccStatus: React.FC<MeccStatusProps> = ({
             <div className="text-center space-y-1">
               <h3 className="text-lg font-black text-slate-900">Set Semula Borang MECC?</h3>
               <p className="text-xs text-slate-500">
-                Semua input nama pemandu, PPP, dan no kenderaan untuk shif ini akan dikosongkan kembali kepada nilai asal.
+                Semua nama pemandu, PPP, dan catatan untuk shif ini akan dikosongkan serta status dikembalikan kepada nilai lalai.
               </p>
             </div>
             <div className="flex items-center justify-center gap-3 pt-3">
               <button
+                type="button"
                 onClick={() => setShowResetConfirm(false)}
                 className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100"
               >
                 Batal
               </button>
               <button
+                type="button"
                 onClick={handleReset}
                 className="px-5 py-2 rounded-xl text-xs font-bold bg-rose-600 text-white hover:bg-rose-700 shadow-md"
               >

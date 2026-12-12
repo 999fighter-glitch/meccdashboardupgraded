@@ -4,7 +4,11 @@
  */
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
+import { ShieldCheck, Lock, Loader2, ArrowLeft, AlertCircle } from 'lucide-react';
 import { Navbar } from './components/Navbar.tsx';
+import { SplashScreen } from './components/SplashScreen.tsx';
+import { LoginPage } from './components/LoginPage.tsx';
 import { LandingPage } from './components/LandingPage.tsx';
 import { DashboardPage } from './components/DashboardPage.tsx';
 import { PozUpdater } from './components/PozUpdater.tsx';
@@ -13,6 +17,12 @@ import { ClinicRollcall } from './components/ClinicRollcall.tsx';
 import { CaseLogManager } from './components/CaseLogManager.tsx';
 import { SettingsPage } from './components/SettingsPage.tsx';
 import { RespondersDirectory } from './components/RespondersDirectory.tsx';
+import {
+  auth,
+  signInAdminWithGoogle,
+  signOutFirebaseAdmin,
+  verifyAndProvisionGoogleAdmin
+} from './firebase.ts';
 import { 
   ActiveTab, 
   Shift, 
@@ -25,7 +35,9 @@ import {
   OncallClinic,
   ShiftRollcallMap,
   RollcallTemplates,
-  CaseLogItem
+  CaseLogItem,
+  AuthSession,
+  MeccCredentials
 } from './types.ts';
 import { 
   AMBULANCE_TEAMS, 
@@ -66,6 +78,139 @@ const getMalaysianStatus = () => {
 export default function App() {
   const { formattedDate, shift: defaultShift } = useMemo(getMalaysianStatus, []);
   const [activeTab, setActiveTab] = useState<ActiveTab>('landing');
+
+  // MECC Staff Operational Credentials (default: mecc / mecchtar2026)
+  const [meccCredentials, setMeccCredentialsState] = useState<MeccCredentials>(() => {
+    try {
+      const saved = localStorage.getItem('mecc_staff_credentials');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed?.userId && parsed?.password) return parsed;
+      }
+    } catch {
+      // fallback
+    }
+    return { userId: 'mecc', password: 'mecchtar2026' };
+  });
+
+  const setMeccCredentials = (creds: MeccCredentials) => {
+    setMeccCredentialsState(creds);
+    try {
+      localStorage.setItem('mecc_staff_credentials', JSON.stringify(creds));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  // Initial Splash Screen State (plays on app launch before revealing Login Page)
+  const [showSplash, setShowSplash] = useState(true);
+
+  // Authentication Session State (Admin Google or MECC Credentials)
+  const [authSession, setAuthSession] = useState<AuthSession | null>(() => {
+    try {
+      const saved = sessionStorage.getItem('mecc_auth_session_v2');
+      if (saved) {
+        const parsed = JSON.parse(saved) as AuthSession;
+        if (parsed?.authMethod === 'credentials' && parsed?.role === 'MECC') {
+          return parsed;
+        }
+      }
+    } catch {
+      // fallback
+    }
+    return null;
+  });
+  const [authReady, setAuthReady] = useState(false);
+  const [elevatingAdmin, setElevatingAdmin] = useState(false);
+  const [elevateError, setElevateError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+      if (firebaseUser) {
+        const check = await verifyAndProvisionGoogleAdmin(firebaseUser);
+        if (check.authorized) {
+          const adminSession: AuthSession = {
+            role: 'ADMIN',
+            displayName: firebaseUser.displayName || 'ADMIN MECC',
+            identifier: firebaseUser.email || 'Admin Google',
+            uid: firebaseUser.uid,
+            photoURL: firebaseUser.photoURL || undefined,
+            authMethod: 'google',
+            loginAt: new Date().toISOString(),
+          };
+          setAuthSession(adminSession);
+          try {
+            sessionStorage.setItem('mecc_auth_session_v2', JSON.stringify(adminSession));
+          } catch {
+            // ignore
+          }
+        } else {
+          await signOutFirebaseAdmin();
+        }
+      }
+      setAuthReady(true);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  const handleLoginSuccess = (session: AuthSession) => {
+    setAuthSession(session);
+    try {
+      sessionStorage.setItem('mecc_auth_session_v2', JSON.stringify(session));
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      sessionStorage.removeItem('mecc_auth_session_v2');
+      localStorage.removeItem('mecc_auth_session_v1');
+    } catch {
+      // ignore
+    }
+    if (auth.currentUser) {
+      try {
+        await signOutFirebaseAdmin();
+      } catch {
+        // ignore
+      }
+    }
+    setAuthSession(null);
+    setActiveTab('landing');
+  };
+
+  const handleElevateToAdmin = async () => {
+    setElevateError(null);
+    setElevatingAdmin(true);
+    try {
+      const firebaseUser = await signInAdminWithGoogle();
+      const verification = await verifyAndProvisionGoogleAdmin(firebaseUser);
+      if (!verification.authorized) {
+        await signOutFirebaseAdmin();
+        setElevateError(
+          verification.reason ||
+            'Akaun Google ini tidak tersenarai sebagai Admin sistem.'
+        );
+        return;
+      }
+      const adminSession: AuthSession = {
+        role: 'ADMIN',
+        displayName: firebaseUser.displayName || 'ADMIN MECC',
+        identifier: firebaseUser.email || 'Admin Google',
+        uid: firebaseUser.uid,
+        photoURL: firebaseUser.photoURL || undefined,
+        authMethod: 'google',
+        loginAt: new Date().toISOString(),
+      };
+      handleLoginSuccess(adminSession);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setElevateError(`Gagal mengesahkan akaun Google Admin: ${msg}`);
+    } finally {
+      setElevatingAdmin(false);
+    }
+  };
 
   // Teams lists (persisted with fallback to defaults)
   const [pozTeams, setPozTeams] = useState<AmbulanceTeam[]>(() => {
@@ -403,8 +548,45 @@ export default function App() {
     };
   }, [caseLogs]);
 
+  if (!authSession) {
+    return (
+      <>
+        {showSplash && (
+          <SplashScreen
+            formattedDate={formattedDate}
+            shift={shift}
+            onComplete={() => setShowSplash(false)}
+          />
+        )}
+        {!authReady && !showSplash ? (
+          <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6">
+            <div className="flex items-center gap-3 text-sm font-bold text-slate-300">
+              <Loader2 className="w-5 h-5 animate-spin text-rose-500" />
+              <span>Memuatkan MECC Management Board...</span>
+            </div>
+          </div>
+        ) : (
+          <LoginPage
+            meccCredentials={meccCredentials}
+            onLoginSuccess={handleLoginSuccess}
+            formattedDate={formattedDate}
+            shift={shift}
+            onReplaySplash={() => setShowSplash(true)}
+          />
+        )}
+      </>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-slate-100/70 text-slate-900 font-sans flex flex-col selection:bg-rose-500 selection:text-white">
+      {showSplash && (
+        <SplashScreen
+          formattedDate={formattedDate}
+          shift={shift}
+          onComplete={() => setShowSplash(false)}
+        />
+      )}
       {/* Sticky Top Navigation */}
       <Navbar 
         activeTab={activeTab}
@@ -418,6 +600,8 @@ export default function App() {
         rollcallDoneCount={rollcallStats.sentOrVerified}
         rollcallTotalCount={rollcallStats.total}
         respondingCasesCount={caseLogStats.responding}
+        authSession={authSession}
+        onLogout={handleLogout}
       />
 
       {/* Main View Container */}
@@ -537,31 +721,83 @@ export default function App() {
         )}
 
         {activeTab === 'settings' && (
-          <SettingsPage 
-            pozTeams={pozTeams}
-            setPozTeams={setPozTeams}
-            meccTeams={meccTeams}
-            setMeccTeams={setMeccTeams}
-            customPppList={customPppList}
-            setCustomPppList={setCustomPppList}
-            customStJohnList={customStJohnList}
-            setCustomStJohnList={setCustomStJohnList}
-            responderEdits={responderEdits}
-            setResponderEdits={setResponderEdits}
-            oncallClinics={oncallClinics}
-            setOncallClinics={setOncallClinics}
-            shiftRollcalls={shiftRollcalls}
-            setShiftRollcalls={setShiftRollcalls}
-            rollcallTemplates={rollcallTemplates}
-            setRollcallTemplates={setRollcallTemplates}
-            caseLogs={caseLogs}
-            setCaseLogs={setCaseLogs}
-            setActiveTab={setActiveTab}
-            reporter={reporter}
-            setReporter={setReporter}
-            shift={shift}
-            setShift={setShift}
-          />
+          authSession.role === 'ADMIN' ? (
+            <SettingsPage 
+              pozTeams={pozTeams}
+              setPozTeams={setPozTeams}
+              meccTeams={meccTeams}
+              setMeccTeams={setMeccTeams}
+              customPppList={customPppList}
+              setCustomPppList={setCustomPppList}
+              customStJohnList={customStJohnList}
+              setCustomStJohnList={setCustomStJohnList}
+              responderEdits={responderEdits}
+              setResponderEdits={setResponderEdits}
+              oncallClinics={oncallClinics}
+              setOncallClinics={setOncallClinics}
+              shiftRollcalls={shiftRollcalls}
+              setShiftRollcalls={setShiftRollcalls}
+              rollcallTemplates={rollcallTemplates}
+              setRollcallTemplates={setRollcallTemplates}
+              caseLogs={caseLogs}
+              setCaseLogs={setCaseLogs}
+              setActiveTab={setActiveTab}
+              reporter={reporter}
+              setReporter={setReporter}
+              shift={shift}
+              setShift={setShift}
+              authSession={authSession}
+              meccCredentials={meccCredentials}
+              setMeccCredentials={setMeccCredentials}
+            />
+          ) : (
+            <div className="max-w-lg mx-auto my-12 bg-white rounded-3xl border border-slate-200 shadow-lg p-7 sm:p-8 text-center space-y-5">
+              <div className="w-14 h-14 rounded-2xl bg-indigo-50 text-indigo-600 border border-indigo-100 flex items-center justify-center mx-auto">
+                <Lock size={26} />
+              </div>
+              <div className="space-y-1.5">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-bold">
+                  <ShieldCheck size={13} /> AKSES PENTADBIR SAHAJA
+                </span>
+                <h2 className="text-xl font-black text-slate-900">
+                  Tetapan Sistem Dikunci untuk Staf MECC
+                </h2>
+                <p className="text-xs text-slate-500 leading-relaxed">
+                  Anda sedang log masuk sebagai <strong>Staf Operasi MECC ({authSession.identifier})</strong>. Pengurusan pasukan asal, sandaran pangkalan data, dan kawalan akses memerlukan pengesahan <strong>Akaun Google Admin</strong>.
+                </p>
+              </div>
+
+              {elevateError && (
+                <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-start gap-2 text-left">
+                  <AlertCircle size={15} className="shrink-0 mt-0.5 text-rose-600" />
+                  <span>{elevateError}</span>
+                </div>
+              )}
+
+              <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('dashboard')}
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-bold flex items-center justify-center gap-1.5"
+                >
+                  <ArrowLeft size={14} /> Kembali ke Dashboard
+                </button>
+                <button
+                  type="button"
+                  disabled={elevatingAdmin}
+                  onClick={handleElevateToAdmin}
+                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm"
+                >
+                  {elevatingAdmin ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <ShieldCheck size={14} />
+                  )}
+                  <span>Log Masuk Google Admin</span>
+                </button>
+              </div>
+            </div>
+          )
         )}
       </main>
 

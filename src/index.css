@@ -1,1 +1,122 @@
 @import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@keyframes ambulanceDriveIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.89) translate3d(5.5%, -2.5%, 0);
+  }
+  14% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1.07) translate3d(-2%, 1.5%, 0);
+  }
+}
+
+@keyframes beaconStrobeRed {
+  0%, 10% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.12);
+  }
+  15%, 21% {
+    opacity: 0.22;
+    transform: translate(-50%, -50%) scale(0.92);
+  }
+  26%, 38% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.22);
+  }
+  48%, 100% {
+    opacity: 0.1;
+    transform: translate(-50%, -50%) scale(0.85);
+  }
+}
+
+@keyframes beaconStrobeBlue {
+  0%, 48% {
+    opacity: 0.1;
+    transform: translate(-50%, -50%) scale(0.85);
+  }
+  52%, 62% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.12);
+  }
+  67%, 73% {
+    opacity: 0.22;
+    transform: translate(-50%, -50%) scale(0.92);
+  }
+  78%, 90% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.22);
+  }
+  98%, 100% {
+    opacity: 0.1;
+    transform: translate(-50%, -50%) scale(0.85);
+  }
+}
+
+@keyframes headlightBeam {
+  0%, 100% {
+    opacity: 0.65;
+    transform: translate(-50%, -50%) scale(0.96);
+  }
+  50% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.08);
+  }
+}
+
+@keyframes splashProgress {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+.animate-ambulance-approach {
+  animation: ambulanceDriveIn 3.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.animate-beacon-red {
+  animation: beaconStrobeRed 0.86s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-beacon-blue {
+  animation: beaconStrobeBlue 0.86s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-headlight-pulse {
+  animation: headlightBeam 1.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.animate-splash-progress {
+  animation: splashProgress 3.4s linear forwards;
+  transform-origin: left center;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-ambulance-approach {
+    animation: none;
+    opacity: 1;
+    transform: scale(1);
+  }
+  .animate-beacon-red,
+  .animate-beacon-blue,
+  .animate-headlight-pulse,
+  .animate-splash-progress {
+    animation: none;
+  }
+}

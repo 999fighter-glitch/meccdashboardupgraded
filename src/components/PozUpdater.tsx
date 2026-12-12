@@ -25,7 +25,9 @@ import {
   Trash2,
   LayoutGrid,
   List,
-  Truck
+  Truck,
+  X,
+  AlertTriangle
 } from 'lucide-react';
 import { 
   Shift, 
@@ -78,6 +80,7 @@ export const PozUpdater: React.FC<PozUpdaterProps> = ({
 }) => {
   const [showPreview, setShowPreview] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [showClearNamesConfirm, setShowClearNamesConfirm] = useState(false);
   const [copied, setCopied] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [previewText, setPreviewText] = useState('');
@@ -180,6 +183,57 @@ export const PozUpdater: React.FC<PozUpdaterProps> = ({
         notes
       }
     }));
+  };
+
+  const hasTeamResponderAssigned = (teamId: string, st?: PozTeamStatusItem): boolean => {
+    if (!st) return false;
+    if (teamId === 'stjohn4') {
+      return Boolean((st.manualName1 && st.manualName1.trim()) || (st.manualName2 && st.manualName2.trim()));
+    }
+    return Boolean(st.pppId || (st.customPppName && st.customPppName.trim()));
+  };
+
+  const clearSingleTeamResponder = (teamId: string, teamName: string) => {
+    setTeamStatuses(prev => {
+      const current = prev[teamId] || { active: true, pppId: '' };
+      return {
+        ...prev,
+        [teamId]: {
+          ...current,
+          pppId: '',
+          customPppName: '',
+          isOthersPpp: false,
+          manualName1: '',
+          manualName2: '',
+          isOthers1: false,
+          isOthers2: false
+        }
+      };
+    });
+    showToast(`Nama responder bagi ${teamName} telah dikosongkan`);
+  };
+
+  const handleClearAllResponders = () => {
+    setTeamStatuses(prev => {
+      const cleared: Record<string, PozTeamStatusItem> = {};
+      pozTeams.forEach(t => {
+        const current = prev[t.id];
+        cleared[t.id] = {
+          active: current ? current.active : t.defaultStatus,
+          pppId: '',
+          customPppName: '',
+          isOthersPpp: false,
+          manualName1: '',
+          manualName2: '',
+          isOthers1: false,
+          isOthers2: false,
+          notes: current?.notes || ''
+        };
+      });
+      return cleared;
+    });
+    setShowClearNamesConfirm(false);
+    showToast('Semua nama responder POZ telah dikosongkan');
   };
 
   const getDefaultCategoryForTeam = (teamId: string): string => {
@@ -365,20 +419,22 @@ export const PozUpdater: React.FC<PozUpdaterProps> = ({
       let line = `${team.name} – ✅ Ready. `;
 
       if (team.id === 'stjohn4') {
-        const n1 = status?.manualName1 || 'HARIRI';
-        const n2 = status?.manualName2;
+        const n1 = (status?.manualName1 && status.manualName1 !== 'OTHERS') ? status.manualName1.trim() : '';
+        const n2 = (status?.manualName2 && status.manualName2 !== 'OTHERS') ? status.manualName2.trim() : '';
 
-        let leaderStr = `Team Leader_@${n1}`;
-        if (n2 && n2 !== 'OTHERS') {
-          leaderStr += ` & @${n2}`;
-        }
-        line += `${leaderStr} @TMPhone ${tmPhone}`;
+        if (n1 || n2) {
+          const namesArr = [n1 ? `@${n1}` : '', n2 ? `@${n2}` : ''].filter(Boolean);
+          const leaderStr = `Team Leader_${namesArr.join(' & ')}`;
+          line += `${leaderStr} @TMPhone ${tmPhone}`;
 
-        // Look up responder contact for personal phone
-        const matchedContact = allPPPList.find(p => p.name.toUpperCase() === n1.trim().toUpperCase());
-        const phone = matchedContact?.personalPhone;
-        if (phone && phone !== 'N/A' && phone.trim()) {
-          line += `, @PHONE_${n1} ${phone}`;
+          const primaryLookup = n1 || n2;
+          const matchedContact = allPPPList.find(p => p.name.toUpperCase() === primaryLookup.toUpperCase());
+          const phone = matchedContact?.personalPhone;
+          if (phone && phone !== 'N/A' && phone.trim()) {
+            line += `, @PHONE_${primaryLookup} ${phone}`;
+          }
+        } else {
+          line += `Team Leader @[Belum Ditugaskan] @TMPhone ${tmPhone}`;
         }
       } else {
         let leaderName = '';
@@ -541,21 +597,34 @@ export const PozUpdater: React.FC<PozUpdaterProps> = ({
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2 flex items-center gap-1.5">
               <User size={14} className="text-emerald-600" /> Nama Pelapor
             </label>
-            <input 
-              type="text"
-              placeholder="Contoh: PPP MUHAIMIN"
-              value={reporter}
-              onChange={(e) => setReporter(e.target.value)}
-              className="w-full py-2.5 px-4 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium focus:ring-2 focus:ring-rose-500 focus:outline-none uppercase"
-            />
+            <div className="relative">
+              <input 
+                type="text"
+                placeholder="Contoh: PPP MUHAIMIN"
+                value={reporter}
+                onChange={(e) => setReporter(e.target.value)}
+                className="w-full py-2.5 pl-4 pr-9 bg-slate-50 border border-slate-200 rounded-xl text-sm font-medium focus:ring-2 focus:ring-rose-500 focus:outline-none uppercase"
+              />
+              {reporter && (
+                <button
+                  type="button"
+                  onClick={() => setReporter('')}
+                  title="Kosongkan Nama Pelapor"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-slate-200/60 transition-colors"
+                >
+                  <X size={14} />
+                </button>
+              )}
+            </div>
           </div>
 
         </div>
 
         {/* Action Toolbar */}
         <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
+              type="button"
               onClick={() => {
                 const allActive: Record<string, PozTeamStatusItem> = {};
                 pozTeams.forEach(t => {
@@ -569,6 +638,14 @@ export const PozUpdater: React.FC<PozUpdaterProps> = ({
               Aktifkan Semua
             </button>
             <button
+              type="button"
+              onClick={() => setShowClearNamesConfirm(true)}
+              className="px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 transition-colors flex items-center gap-1.5"
+            >
+              <Trash2 size={14} /> Clear Semua Nama Responder
+            </button>
+            <button
+              type="button"
               onClick={() => setShowResetConfirm(true)}
               className="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200 transition-colors flex items-center gap-1.5"
             >
@@ -577,6 +654,7 @@ export const PozUpdater: React.FC<PozUpdaterProps> = ({
           </div>
 
           <button
+            type="button"
             onClick={handleJanaLaporan}
             className="px-5 py-2.5 rounded-xl text-sm font-bold bg-rose-600 hover:bg-rose-700 text-white shadow-md shadow-rose-600/30 flex items-center gap-2 transition-all hover:scale-[1.02]"
           >
@@ -701,111 +779,149 @@ export const PozUpdater: React.FC<PozUpdaterProps> = ({
                           <div>
                             {team.id === 'stjohn4' ? (
                               /* SJAM Dual Responders */
-                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                <div>
-                                  <span className="block text-[10px] font-bold text-slate-500 mb-0.5">Responder 1 (SJAM)</span>
-                                  {status.isOthers1 ? (
-                                    <div className="flex items-center gap-1">
-                                      <input 
-                                        type="text"
-                                        placeholder="Nama Manual 1..."
-                                        value={status.manualName1 === 'OTHERS' ? '' : (status.manualName1 || '')}
-                                        onChange={(e) => setCustomOthersStJohnName(team.id, 'manualName1', e.target.value)}
-                                        className="w-full text-xs p-1.5 bg-slate-50 border border-slate-200 rounded-lg uppercase font-semibold focus:ring-1 focus:ring-rose-500"
-                                      />
-                                      <button
-                                        type="button"
-                                        onClick={() => setTeamManualName(team.id, 'manualName1', 'AFIQ')}
-                                        className="text-[10px] text-slate-400 hover:text-slate-600 p-1"
+                              <div className="space-y-1.5">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                  <div>
+                                    <span className="block text-[10px] font-bold text-slate-500 mb-0.5">Responder 1 (SJAM)</span>
+                                    {status.isOthers1 ? (
+                                      <div className="flex items-center gap-1">
+                                        <input 
+                                          type="text"
+                                          placeholder="Nama Manual 1..."
+                                          value={status.manualName1 === 'OTHERS' ? '' : (status.manualName1 || '')}
+                                          onChange={(e) => setCustomOthersStJohnName(team.id, 'manualName1', e.target.value)}
+                                          className="w-full text-xs p-1.5 bg-slate-50 border border-slate-200 rounded-lg uppercase font-semibold focus:ring-1 focus:ring-rose-500"
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setTeamStatuses(prev => ({
+                                              ...prev,
+                                              [team.id]: { ...(prev[team.id] || { active: true, pppId: '' }), manualName1: '', isOthers1: false }
+                                            }));
+                                          }}
+                                          className="text-[10px] text-slate-500 hover:text-slate-700 bg-slate-100 px-2 py-1.5 rounded"
+                                        >
+                                          Batal
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <select
+                                        value={status.manualName1 ?? ''}
+                                        onChange={(e) => setTeamManualName(team.id, 'manualName1', e.target.value)}
+                                        className="w-full text-xs p-1.5 bg-slate-50 border border-slate-200 rounded-lg font-medium"
                                       >
-                                        Batal
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <select
-                                      value={status.manualName1 || 'AFIQ'}
-                                      onChange={(e) => setTeamManualName(team.id, 'manualName1', e.target.value)}
-                                      className="w-full text-xs p-1.5 bg-slate-50 border border-slate-200 rounded-lg font-medium"
-                                    >
-                                      {allStJohnResponders.map(n => (
-                                        <option key={n} value={n}>{n}</option>
-                                      ))}
-                                      <option value="OTHERS">+ LAIN-LAIN (MANUAL)</option>
-                                    </select>
-                                  )}
+                                        <option value="">-- Pilih Responder 1 --</option>
+                                        {allStJohnResponders.map(n => (
+                                          <option key={n} value={n}>{n}</option>
+                                        ))}
+                                        <option value="OTHERS">+ LAIN-LAIN (MANUAL)</option>
+                                      </select>
+                                    )}
+                                  </div>
+
+                                  <div>
+                                    <span className="block text-[10px] font-bold text-slate-500 mb-0.5">Responder 2 (SJAM)</span>
+                                    {status.isOthers2 ? (
+                                      <div className="flex items-center gap-1">
+                                        <input 
+                                          type="text"
+                                          placeholder="Nama Manual 2..."
+                                          value={status.manualName2 === 'OTHERS' ? '' : (status.manualName2 || '')}
+                                          onChange={(e) => setCustomOthersStJohnName(team.id, 'manualName2', e.target.value)}
+                                          className="w-full text-xs p-1.5 bg-slate-50 border border-slate-200 rounded-lg uppercase font-semibold focus:ring-1 focus:ring-rose-500"
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setTeamStatuses(prev => ({
+                                              ...prev,
+                                              [team.id]: { ...(prev[team.id] || { active: true, pppId: '' }), manualName2: '', isOthers2: false }
+                                            }));
+                                          }}
+                                          className="text-[10px] text-slate-500 hover:text-slate-700 bg-slate-100 px-2 py-1.5 rounded"
+                                        >
+                                          Batal
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <select
+                                        value={status.manualName2 ?? ''}
+                                        onChange={(e) => setTeamManualName(team.id, 'manualName2', e.target.value)}
+                                        className="w-full text-xs p-1.5 bg-slate-50 border border-slate-200 rounded-lg font-medium"
+                                      >
+                                        <option value="">-- Pilih Responder 2 --</option>
+                                        {allStJohnResponders.map(n => (
+                                          <option key={n} value={n}>{n}</option>
+                                        ))}
+                                        <option value="OTHERS">+ LAIN-LAIN (MANUAL)</option>
+                                      </select>
+                                    )}
+                                  </div>
                                 </div>
 
-                                <div>
-                                  <span className="block text-[10px] font-bold text-slate-500 mb-0.5">Responder 2 (SJAM)</span>
-                                  {status.isOthers2 ? (
-                                    <div className="flex items-center gap-1">
-                                      <input 
-                                        type="text"
-                                        placeholder="Nama Manual 2..."
-                                        value={status.manualName2 === 'OTHERS' ? '' : (status.manualName2 || '')}
-                                        onChange={(e) => setCustomOthersStJohnName(team.id, 'manualName2', e.target.value)}
-                                        className="w-full text-xs p-1.5 bg-slate-50 border border-slate-200 rounded-lg uppercase font-semibold focus:ring-1 focus:ring-rose-500"
-                                      />
-                                      <button
-                                        type="button"
-                                        onClick={() => setTeamManualName(team.id, 'manualName2', 'YONG')}
-                                        className="text-[10px] text-slate-400 hover:text-slate-600 p-1"
-                                      >
-                                        Batal
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <select
-                                      value={status.manualName2 || 'YONG'}
-                                      onChange={(e) => setTeamManualName(team.id, 'manualName2', e.target.value)}
-                                      className="w-full text-xs p-1.5 bg-slate-50 border border-slate-200 rounded-lg font-medium"
+                                {hasTeamResponderAssigned(team.id, status) && (
+                                  <div className="flex justify-end">
+                                    <button
+                                      type="button"
+                                      onClick={() => clearSingleTeamResponder(team.id, team.name)}
+                                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold text-rose-600 hover:text-white bg-rose-50 hover:bg-rose-600 border border-rose-200 transition-colors"
                                     >
-                                      {allStJohnResponders.map(n => (
-                                        <option key={n} value={n}>{n}</option>
-                                      ))}
-                                      <option value="OTHERS">+ LAIN-LAIN (MANUAL)</option>
-                                    </select>
-                                  )}
-                                </div>
+                                      <X size={11} /> Clear Nama
+                                    </button>
+                                  </div>
+                                )}
                               </div>
                             ) : (
                               /* Standard PPP Selector */
-                              <div>
-                                {status.isOthersPpp ? (
-                                  <div className="flex items-center gap-1.5">
-                                    <input 
-                                      type="text"
-                                      placeholder="Taip nama manual PPP..."
-                                      value={status.customPppName || ''}
-                                      onChange={(e) => setTeamCustomPppName(team.id, e.target.value)}
-                                      className="w-full text-xs p-1.5 bg-slate-50 border border-slate-200 rounded-lg uppercase font-semibold focus:ring-1 focus:ring-rose-500"
-                                    />
-                                    <button
-                                      type="button"
-                                      onClick={() => setTeamPPP(team.id, '')}
-                                      className="text-[10px] text-slate-500 hover:text-slate-700 bg-slate-100 hover:bg-slate-200 px-2 py-1.5 rounded"
+                              <div className="flex items-center gap-1.5">
+                                <div className="flex-1 min-w-0">
+                                  {status.isOthersPpp ? (
+                                    <div className="flex items-center gap-1.5">
+                                      <input 
+                                        type="text"
+                                        placeholder="Taip nama manual PPP..."
+                                        value={status.customPppName || ''}
+                                        onChange={(e) => setTeamCustomPppName(team.id, e.target.value)}
+                                        className="w-full text-xs p-1.5 bg-slate-50 border border-slate-200 rounded-lg uppercase font-semibold focus:ring-1 focus:ring-rose-500"
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() => setTeamPPP(team.id, '')}
+                                        className="text-[10px] text-slate-500 hover:text-slate-700 bg-slate-100 hover:bg-slate-200 px-2 py-1.5 rounded shrink-0"
+                                      >
+                                        Batal
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <select
+                                      value={status.pppId || ''}
+                                      onChange={(e) => setTeamPPP(team.id, e.target.value)}
+                                      className="w-full text-xs p-1.5 bg-slate-50 border border-slate-200 rounded-lg font-medium focus:ring-1 focus:ring-rose-500"
                                     >
-                                      Batal
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <select
-                                    value={status.pppId || ''}
-                                    onChange={(e) => setTeamPPP(team.id, e.target.value)}
-                                    className="w-full text-xs p-1.5 bg-slate-50 border border-slate-200 rounded-lg font-medium focus:ring-1 focus:ring-rose-500"
+                                      <option value="">-- Pilih PPP Bertugas --</option>
+                                      {(Object.entries(groupedPPPs) as [string, PPPContact[]][]).map(([category, items]) => (
+                                        <optgroup key={category} label={`--- ${category} ---`}>
+                                          {items.map(p => (
+                                            <option key={p.id} value={p.id}>
+                                              {p.name} ({p.personalPhone})
+                                            </option>
+                                          ))}
+                                        </optgroup>
+                                      ))}
+                                      <option value="OTHERS">+ LAIN-LAIN (NAMA MANUAL)</option>
+                                    </select>
+                                  )}
+                                </div>
+                                {hasTeamResponderAssigned(team.id, status) && (
+                                  <button
+                                    type="button"
+                                    onClick={() => clearSingleTeamResponder(team.id, team.name)}
+                                    title="Kosongkan nama responder pasukan ini"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-rose-600 hover:text-white bg-rose-50 hover:bg-rose-600 border border-rose-200 transition-colors shrink-0"
                                   >
-                                    <option value="">-- Pilih PPP Bertugas --</option>
-                                    {(Object.entries(groupedPPPs) as [string, PPPContact[]][]).map(([category, items]) => (
-                                      <optgroup key={category} label={`--- ${category} ---`}>
-                                        {items.map(p => (
-                                          <option key={p.id} value={p.id}>
-                                            {p.name} ({p.personalPhone})
-                                          </option>
-                                        ))}
-                                      </optgroup>
-                                    ))}
-                                    <option value="OTHERS">+ LAIN-LAIN (NAMA MANUAL)</option>
-                                  </select>
+                                    <X size={12} /> Clear
+                                  </button>
                                 )}
                               </div>
                             )}
@@ -878,6 +994,18 @@ export const PozUpdater: React.FC<PozUpdaterProps> = ({
                     {team.id === 'stjohn4' ? (
                       /* St John dual responders */
                       <div className="space-y-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-bold text-slate-600">Responder SJAM</span>
+                          {hasTeamResponderAssigned(team.id, status) && (
+                            <button
+                              type="button"
+                              onClick={() => clearSingleTeamResponder(team.id, team.name)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold text-rose-600 hover:text-white bg-rose-50 hover:bg-rose-600 border border-rose-200 transition-colors"
+                            >
+                              <X size={11} /> Clear Nama
+                            </button>
+                          )}
+                        </div>
                         <div>
                           <label className="block text-[11px] font-bold text-slate-600 mb-1">Responder 1 (SJAM)</label>
                           {status.isOthers1 ? (
@@ -890,18 +1018,25 @@ export const PozUpdater: React.FC<PozUpdaterProps> = ({
                                 className="w-full text-xs p-2 bg-slate-50 border border-slate-200 rounded-lg uppercase font-semibold"
                               />
                               <button
-                                onClick={() => setTeamManualName(team.id, 'manualName1', 'AFIQ')}
-                                className="text-[10px] text-slate-400 hover:text-slate-600 p-1"
+                                type="button"
+                                onClick={() => {
+                                  setTeamStatuses(prev => ({
+                                    ...prev,
+                                    [team.id]: { ...(prev[team.id] || { active: true, pppId: '' }), manualName1: '', isOthers1: false }
+                                  }));
+                                }}
+                                className="text-[10px] text-slate-500 hover:text-slate-700 bg-slate-100 px-2 py-1.5 rounded"
                               >
                                 Batal
                               </button>
                             </div>
                           ) : (
                             <select
-                              value={status.manualName1 || 'AFIQ'}
+                              value={status.manualName1 ?? ''}
                               onChange={(e) => setTeamManualName(team.id, 'manualName1', e.target.value)}
                               className="w-full text-xs p-2 bg-slate-50 border border-slate-200 rounded-lg font-medium"
                             >
+                              <option value="">-- Pilih Responder 1 --</option>
                               {allStJohnResponders.map(n => (
                                 <option key={n} value={n}>{n}</option>
                               ))}
@@ -922,18 +1057,25 @@ export const PozUpdater: React.FC<PozUpdaterProps> = ({
                                 className="w-full text-xs p-2 bg-slate-50 border border-slate-200 rounded-lg uppercase font-semibold"
                               />
                               <button
-                                onClick={() => setTeamManualName(team.id, 'manualName2', 'YONG')}
-                                className="text-[10px] text-slate-400 hover:text-slate-600 p-1"
+                                type="button"
+                                onClick={() => {
+                                  setTeamStatuses(prev => ({
+                                    ...prev,
+                                    [team.id]: { ...(prev[team.id] || { active: true, pppId: '' }), manualName2: '', isOthers2: false }
+                                  }));
+                                }}
+                                className="text-[10px] text-slate-500 hover:text-slate-700 bg-slate-100 px-2 py-1.5 rounded"
                               >
                                 Batal
                               </button>
                             </div>
                           ) : (
                             <select
-                              value={status.manualName2 || 'YONG'}
+                              value={status.manualName2 ?? ''}
                               onChange={(e) => setTeamManualName(team.id, 'manualName2', e.target.value)}
                               className="w-full text-xs p-2 bg-slate-50 border border-slate-200 rounded-lg font-medium"
                             >
+                              <option value="">-- Pilih Responder 2 --</option>
                               {allStJohnResponders.map(n => (
                                 <option key={n} value={n}>{n}</option>
                               ))}
@@ -945,9 +1087,20 @@ export const PozUpdater: React.FC<PozUpdaterProps> = ({
                     ) : (
                       /* PPP Dropdown / Input */
                       <div>
-                        <label className="block text-[11px] font-bold text-slate-600 mb-1 flex items-center gap-1">
-                          <User size={12} className="text-slate-400" /> Team Leader (PPP)
-                        </label>
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="text-[11px] font-bold text-slate-600 flex items-center gap-1">
+                            <User size={12} className="text-slate-400" /> Team Leader (PPP)
+                          </label>
+                          {hasTeamResponderAssigned(team.id, status) && (
+                            <button
+                              type="button"
+                              onClick={() => clearSingleTeamResponder(team.id, team.name)}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold text-rose-600 hover:text-white bg-rose-50 hover:bg-rose-600 border border-rose-200 transition-colors"
+                            >
+                              <X size={11} /> Clear Nama
+                            </button>
+                          )}
+                        </div>
                         {status.isOthersPpp ? (
                           <div className="space-y-1.5">
                             <div className="flex items-center gap-1">
@@ -959,8 +1112,9 @@ export const PozUpdater: React.FC<PozUpdaterProps> = ({
                                 className="w-full text-xs p-2 bg-slate-50 border border-slate-200 rounded-lg uppercase font-semibold focus:ring-1 focus:ring-rose-500"
                               />
                               <button
+                                type="button"
                                 onClick={() => setTeamPPP(team.id, '')}
-                                className="text-[10px] text-slate-400 hover:text-slate-600 p-1"
+                                className="text-[10px] text-slate-500 hover:text-slate-700 bg-slate-100 px-2 py-1.5 rounded"
                               >
                                 Batal
                               </button>
@@ -1193,35 +1347,75 @@ export const PozUpdater: React.FC<PozUpdaterProps> = ({
         </div>
       )}
 
+      {/* Clear All Responder Names Confirmation Modal */}
+      {showClearNamesConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
+              <AlertTriangle size={24} />
+            </div>
+            <div className="text-center space-y-1">
+              <h3 className="text-lg font-black text-slate-900">Clear Semua Nama Responder POZ?</h3>
+              <p className="text-xs text-slate-500">
+                Semua nama PPP dan responder St. John pada setiap pasukan POZ akan dikosongkan. Status operasi aktif/off pasukan akan dikekalkan.
+              </p>
+            </div>
+            <div className="flex items-center justify-center gap-3 pt-3">
+              <button
+                type="button"
+                onClick={() => setShowClearNamesConfirm(false)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={handleClearAllResponders}
+                className="px-5 py-2 rounded-xl text-xs font-bold bg-rose-600 text-white hover:bg-rose-700 shadow-md"
+              >
+                Ya, Clear Semua Nama
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Reset Confirmation Modal */}
       {showResetConfirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4">
             <h3 className="text-lg font-black text-slate-900 text-center">Set Semula Borang POZ?</h3>
             <p className="text-xs text-slate-500 text-center">
-              Semua pilihan responder dan status aktif pasukan akan dikembalikan ke keadaan lalai.
+              Semua pilihan nama responder akan dikosongkan dan status operasi pasukan akan dikembalikan ke keadaan lalai.
             </p>
             <div className="flex items-center justify-center gap-3 pt-3">
               <button
+                type="button"
                 onClick={() => setShowResetConfirm(false)}
                 className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100"
               >
                 Batal
               </button>
               <button
+                type="button"
                 onClick={() => {
                   const resetVal: Record<string, PozTeamStatusItem> = {};
                   pozTeams.forEach(t => {
                     resetVal[t.id] = {
                       active: t.defaultStatus,
                       pppId: '',
-                      manualName1: t.id === 'stjohn4' ? 'AFIQ' : '',
-                      manualName2: t.id === 'stjohn4' ? 'YONG' : ''
+                      customPppName: '',
+                      isOthersPpp: false,
+                      manualName1: '',
+                      manualName2: '',
+                      isOthers1: false,
+                      isOthers2: false,
+                      notes: ''
                     };
                   });
                   setTeamStatuses(resetVal);
                   setShowResetConfirm(false);
-                  showToast('Borang POZ telah diset semula');
+                  showToast('Borang POZ & semua nama responder telah diset semula');
                 }}
                 className="px-5 py-2 rounded-xl text-xs font-bold bg-rose-600 text-white hover:bg-rose-700"
               >

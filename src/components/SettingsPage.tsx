@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Settings, 
   Users, 
@@ -23,7 +23,10 @@ import {
   Tag, 
   ShieldCheck,
   Save,
-  ArrowRight
+  ArrowRight,
+  KeyRound,
+  Mail,
+  Loader2
 } from 'lucide-react';
 import { 
   ActiveTab,
@@ -35,7 +38,10 @@ import {
   OncallClinic,
   ShiftRollcallMap,
   RollcallTemplates,
-  CaseLogItem
+  CaseLogItem,
+  AuthSession,
+  MeccCredentials,
+  AuthorizedEmailItem
 } from '../types.ts';
 import { 
   AVAILABLE_CATEGORIES, 
@@ -48,6 +54,13 @@ import {
   DEFAULT_ROLLCALL_MESSAGE,
   DEFAULT_QUICK_REPLY_MESSAGE
 } from '../constants.ts';
+import {
+  PRIMARY_ADMIN_EMAIL,
+  resolvedFirebaseConfig,
+  fetchAuthorizedEmails,
+  addAuthorizedEmailToCloud,
+  removeAuthorizedEmailFromCloud
+} from '../firebase.ts';
 
 interface SettingsPageProps {
   pozTeams: AmbulanceTeam[];
@@ -73,6 +86,9 @@ interface SettingsPageProps {
   shift: Shift;
   setShift: (s: Shift) => void;
   setActiveTab: (tab: ActiveTab) => void;
+  authSession: AuthSession;
+  meccCredentials: MeccCredentials;
+  setMeccCredentials: (creds: MeccCredentials) => void;
 }
 
 export const SettingsPage: React.FC<SettingsPageProps> = ({
@@ -98,11 +114,44 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   setReporter,
   shift,
   setShift,
-  setActiveTab
+  setActiveTab,
+  authSession,
+  meccCredentials,
+  setMeccCredentials
 }) => {
-  const [activeSubTab, setActiveSubTab] = useState<'teams' | 'responders' | 'app' | 'database'>('teams');
+  const [activeSubTab, setActiveSubTab] = useState<'teams' | 'responders' | 'app' | 'access' | 'database'>('teams');
   const [teamTypeFilter, setTeamTypeFilter] = useState<'ALL' | 'POZ' | 'MECC'>('ALL');
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // Access Control states
+  const [authorizedEmails, setAuthorizedEmails] = useState<AuthorizedEmailItem[]>([
+    { id: 'primary_bootstrap', email: PRIMARY_ADMIN_EMAIL, label: 'Pentadbir Utama (Super Admin)', isPrimary: true }
+  ]);
+  const [loadingEmails, setLoadingEmails] = useState(false);
+  const [newAdminEmail, setNewAdminEmail] = useState('');
+  const [newAdminLabel, setNewAdminLabel] = useState('');
+  const [savingEmail, setSavingEmail] = useState(false);
+  const [editMeccId, setEditMeccId] = useState(meccCredentials.userId);
+  const [editMeccPassword, setEditMeccPassword] = useState(meccCredentials.password);
+
+  useEffect(() => {
+    if (activeSubTab !== 'access') return;
+    let active = true;
+    setLoadingEmails(true);
+    fetchAuthorizedEmails()
+      .then((list) => {
+        if (active) setAuthorizedEmails(list);
+      })
+      .catch(() => {
+        // Keep primary entry visible if offline
+      })
+      .finally(() => {
+        if (active) setLoadingEmails(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [activeSubTab]);
 
   // Modals
   const [showAddTeamModal, setShowAddTeamModal] = useState(false);
@@ -123,6 +172,55 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3000);
+  };
+
+  const handleAddAdminEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newAdminEmail.trim()) return;
+    setSavingEmail(true);
+    try {
+      const added = await addAuthorizedEmailToCloud(newAdminEmail, newAdminLabel);
+      setAuthorizedEmails((prev) => {
+        const filtered = prev.filter((item) => item.email !== added.email);
+        return [...filtered, added];
+      });
+      setNewAdminEmail('');
+      setNewAdminLabel('');
+      showToast(`E-mel Admin ${added.email} berjaya didaftarkan!`);
+    } catch {
+      showToast('Gagal menyimpan e-mel Admin ke awan. Sila pastikan anda log masuk Google Admin.');
+    } finally {
+      setSavingEmail(false);
+    }
+  };
+
+  const handleRemoveAdminEmail = async (item: AuthorizedEmailItem) => {
+    if (item.isPrimary) return;
+    try {
+      await removeAuthorizedEmailFromCloud(item.id);
+      setAuthorizedEmails((prev) => prev.filter((x) => x.id !== item.id));
+      showToast(`Akses Admin ${item.email} telah dikeluarkan.`);
+    } catch {
+      showToast('Gagal memadam e-mel Admin daripada pangkalan data.');
+    }
+  };
+
+  const handleSaveMeccCredentials = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanedId = editMeccId.trim() || 'mecc';
+    const cleanedPw = editMeccPassword.trim() || 'mecchtar2026';
+    setMeccCredentials({ userId: cleanedId, password: cleanedPw });
+    setEditMeccId(cleanedId);
+    setEditMeccPassword(cleanedPw);
+    showToast('ID Pengguna & Kata Laluan Staf MECC berjaya dikemaskini!');
+  };
+
+  const handleResetMeccDefault = () => {
+    const def = { userId: 'mecc', password: 'mecchtar2026' };
+    setMeccCredentials(def);
+    setEditMeccId(def.userId);
+    setEditMeccPassword(def.password);
+    showToast('Akaun Staf MECC diset semula ke mecc / mecchtar2026');
   };
 
   // Add Team
@@ -439,6 +537,18 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
         >
           <Sliders size={16} className={activeSubTab === 'app' ? 'text-rose-600' : ''} />
           <span>Tetapan Aplikasi</span>
+        </button>
+
+        <button
+          onClick={() => setActiveSubTab('access')}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl transition-all ${
+            activeSubTab === 'access' 
+              ? 'bg-white text-slate-900 shadow-sm' 
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <KeyRound size={16} className={activeSubTab === 'access' ? 'text-indigo-600' : ''} />
+          <span>Kawalan Akses</span>
         </button>
 
         <button
@@ -779,6 +889,157 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({
               <span className="font-bold text-emerald-600 flex items-center gap-1">
                 <CheckCircle2 size={14} /> Sentiasa Aktif
               </span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SUB-TAB 3.5: ACCESS CONTROL (ADMIN GOOGLE & MECC CREDENTIALS) */}
+      {activeSubTab === 'access' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+          {/* Admin Google Allowlist */}
+          <div className="bg-white p-6 rounded-3xl border border-slate-200/90 shadow-sm space-y-5">
+            <div className="flex items-start justify-between border-b border-slate-100 pb-3 gap-2">
+              <div>
+                <h3 className="text-base font-black text-slate-900 flex items-center gap-2">
+                  <ShieldCheck className="text-indigo-600" size={18} /> Akaun Google Pentadbir (Admin)
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Senarai e-mel Google yang dibenarkan log masuk sebagai Admin menerusi Firebase Authentication ({resolvedFirebaseConfig.projectId}).
+                </p>
+              </div>
+              <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 shrink-0">
+                Aktif: {authSession.identifier}
+              </span>
+            </div>
+
+            <form onSubmit={handleAddAdminEmail} className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
+              <span className="text-xs font-bold text-slate-700 uppercase">Tambah E-mel Google Admin Baharu:</span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="email"
+                  required
+                  placeholder="cth: pegawai@gmail.com"
+                  value={newAdminEmail}
+                  onChange={(e) => setNewAdminEmail(e.target.value)}
+                  className="text-xs p-2.5 bg-white border border-slate-200 rounded-xl font-medium"
+                />
+                <input
+                  type="text"
+                  placeholder="Label / Nama Pegawai"
+                  value={newAdminLabel}
+                  onChange={(e) => setNewAdminLabel(e.target.value)}
+                  className="text-xs p-2.5 bg-white border border-slate-200 rounded-xl font-semibold"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={savingEmail}
+                className="w-full sm:w-auto px-4 py-2.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white flex items-center justify-center gap-1.5"
+              >
+                {savingEmail ? <Loader2 size={14} className="animate-spin" /> : <Mail size={14} />}
+                <span>Benarkan Akses Google Admin</span>
+              </button>
+            </form>
+
+            <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+              {loadingEmails ? (
+                <div className="py-6 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
+                  <Loader2 size={14} className="animate-spin" /> Menyemak senarai Admin...
+                </div>
+              ) : (
+                authorizedEmails.map((item) => (
+                  <div
+                    key={item.id}
+                    className="p-3 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-black text-slate-900 truncate">{item.email}</span>
+                        {item.isPrimary && (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 shrink-0">
+                            Super Admin
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[11px] text-slate-500">{item.label}</span>
+                    </div>
+                    {!item.isPrimary && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveAdminEmail(item)}
+                        className="text-slate-400 hover:text-rose-600 p-1.5 transition-colors"
+                        title="Keluarkan akses Admin"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* MECC Staff Login Credentials */}
+          <div className="bg-white p-6 rounded-3xl border border-slate-200/90 shadow-sm space-y-5">
+            <div className="flex items-start justify-between border-b border-slate-100 pb-3 gap-2">
+              <div>
+                <h3 className="text-base font-black text-slate-900 flex items-center gap-2">
+                  <KeyRound className="text-rose-600" size={18} /> Log Masuk Operasi Staf MECC
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Akaun operasi harian untuk petugas bilik gerakan MECC (akses ke semua modul operasi kecuali Tetapan Sistem).
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleResetMeccDefault}
+                className="text-[11px] font-bold px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center gap-1 shrink-0"
+              >
+                <RotateCcw size={12} /> Set Lalai
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveMeccCredentials} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                  ID Pengguna Staf MECC
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editMeccId}
+                  onChange={(e) => setEditMeccId(e.target.value)}
+                  className="w-full text-sm p-3 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold focus:ring-2 focus:ring-rose-500 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                  Kata Laluan Staf MECC
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={editMeccPassword}
+                  onChange={(e) => setEditMeccPassword(e.target.value)}
+                  className="w-full text-sm p-3 bg-slate-50 border border-slate-200 rounded-xl font-mono font-bold focus:ring-2 focus:ring-rose-500 focus:outline-none"
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="w-full py-2.5 px-4 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shadow-sm flex items-center justify-center gap-2"
+              >
+                <Save size={14} /> Simpan Kelayakan Staf MECC
+              </button>
+            </form>
+
+            <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1">
+              <span className="font-bold block">Maklumat Lalai Operasi:</span>
+              <p className="font-mono text-[11px]">
+                ID Pengguna: <strong>mecc</strong> • Kata Laluan: <strong>mecchtar2026</strong>
+              </p>
             </div>
           </div>
         </div>

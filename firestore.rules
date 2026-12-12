@@ -1,0 +1,176 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global Default-Deny Safety Net (MUST BE FIRST)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Hardened Global Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true && request.auth.token.email is string;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedEmail() && request.auth.token.email == 'muhaiminzeeismail@gmail.com';
+    }
+
+    function isAdmin() {
+      return isVerifiedEmail() && (
+        isBootstrappedAdmin() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    // Blueprint Validation Helpers (Synced verbatim with firebase-blueprint.json)
+    function isValidAdminRecord(data) {
+      return data.uid is string
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.email is string
+        && data.email.size() >= 5
+        && data.email.size() <= 254
+        && data.emailDocId is string
+        && data.emailDocId.size() >= 1
+        && data.emailDocId.size() <= 128
+        && data.emailDocId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && data.createdByUid is string
+        && data.createdByUid.size() >= 1
+        && data.createdByUid.size() <= 128
+        && data.createdByUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuthorizedEmail(data) {
+      return data.email is string
+        && data.email.size() >= 5
+        && data.email.size() <= 254
+        && data.label is string
+        && data.label.size() >= 1
+        && data.label.size() <= 120
+        && data.addedByUid is string
+        && data.addedByUid.size() >= 1
+        && data.addedByUid.size() <= 128
+        && data.addedByUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Collection 1: /admins/{adminId}
+    match /admins/{adminId} {
+      allow get: if isSignedIn()
+        && isValidId(adminId)
+        && (request.auth.uid == adminId || isAdmin());
+
+      allow list: if isSignedIn()
+        && isVerifiedEmail()
+        && (existing().uid == request.auth.uid || isBootstrappedAdmin());
+
+      allow create: if isSignedIn()
+        && isVerifiedEmail()
+        && isValidId(adminId)
+        && isValidAdminRecord(incoming())
+        && incoming().keys().hasAll(['uid', 'email', 'emailDocId', 'displayName', 'createdByUid', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['uid', 'email', 'emailDocId', 'displayName', 'createdByUid', 'createdAt', 'updatedAt'])
+        && incoming().uid == adminId
+        && incoming().email == request.auth.token.email
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isBootstrappedAdmin() && adminId == request.auth.uid && incoming().emailDocId == 'primary_bootstrap') ||
+          (adminId == request.auth.uid
+            && exists(/databases/$(database)/documents/authorized_emails/$(incoming().emailDocId))
+            && get(/databases/$(database)/documents/authorized_emails/$(incoming().emailDocId)).data.email == request.auth.token.email)
+        );
+
+      allow update: if isSignedIn()
+        && isValidAdminRecord(incoming())
+        && isVerifiedEmail()
+        && isValidId(adminId)
+        && incoming().uid == existing().uid
+        && incoming().emailDocId == existing().emailDocId
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (request.auth.uid == adminId && isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])) ||
+          (isBootstrappedAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'updatedAt']))
+        );
+
+      allow delete: if isSignedIn()
+        && isVerifiedEmail()
+        && isValidId(adminId)
+        && isBootstrappedAdmin()
+        && adminId != request.auth.uid;
+    }
+
+    // Collection 2: /authorized_emails/{emailId}
+    match /authorized_emails/{emailId} {
+      allow get: if isSignedIn()
+        && isVerifiedEmail()
+        && isValidId(emailId)
+        && (
+          (resource != null && existing().email == request.auth.token.email) ||
+          isAdmin()
+        );
+
+      allow list: if isSignedIn()
+        && isVerifiedEmail()
+        && (
+          existing().addedByUid == request.auth.uid ||
+          existing().email == request.auth.token.email ||
+          isBootstrappedAdmin()
+        );
+
+      allow create: if isSignedIn()
+        && isVerifiedEmail()
+        && isValidId(emailId)
+        && isValidAuthorizedEmail(incoming())
+        && incoming().keys().hasAll(['email', 'label', 'addedByUid', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['email', 'label', 'addedByUid', 'createdAt', 'updatedAt'])
+        && incoming().addedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isSignedIn()
+        && isValidAuthorizedEmail(incoming())
+        && isVerifiedEmail()
+        && isValidId(emailId)
+        && incoming().email == existing().email
+        && incoming().addedByUid == existing().addedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isAdmin()
+        && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'updatedAt']);
+
+      allow delete: if isSignedIn()
+        && isVerifiedEmail()
+        && isValidId(emailId)
+        && isAdmin();
+    }
+  }
+}

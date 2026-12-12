@@ -19,9 +19,12 @@ import {
   ChevronDown,
   Menu,
   X,
-  FolderOpen
+  FolderOpen,
+  LogOut,
+  ShieldCheck,
+  Lock
 } from 'lucide-react';
-import { ActiveTab, Shift } from '../types.ts';
+import { ActiveTab, AuthSession, Shift } from '../types.ts';
 import { SHIFT_DETAILS } from '../constants.ts';
 
 interface NavbarProps {
@@ -36,6 +39,8 @@ interface NavbarProps {
   rollcallDoneCount: number;
   rollcallTotalCount: number;
   respondingCasesCount: number;
+  authSession: AuthSession;
+  onLogout: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -49,7 +54,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   meccTotalCount,
   rollcallDoneCount,
   rollcallTotalCount,
-  respondingCasesCount
+  respondingCasesCount,
+  authSession,
+  onLogout
 }) => {
   const [openDropdown, setOpenDropdown] = useState<'updater' | 'tetapan' | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -266,18 +273,25 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
 
               {openDropdown === 'tetapan' && (
-                <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl p-1.5 z-50 space-y-1">
+                <div className="absolute right-0 mt-2 w-60 rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl p-1.5 z-50 space-y-1">
                   <button
                     type="button"
                     onClick={() => handleSelectTab('settings')}
-                    className={`w-full flex items-center gap-2 px-3 py-2.5 rounded-xl text-xs font-bold transition-colors ${
+                    className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-xs font-bold transition-colors ${
                       activeTab === 'settings'
                         ? 'bg-rose-600 text-white'
                         : 'text-slate-200 hover:bg-slate-800'
                     }`}
                   >
-                    <Settings size={14} className="text-slate-400" />
-                    <span>Tetapan Sistem</span>
+                    <span className="flex items-center gap-2">
+                      <Settings size={14} className="text-slate-400" />
+                      <span>Tetapan Sistem</span>
+                    </span>
+                    {authSession.role !== 'ADMIN' && (
+                      <span className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-700/60">
+                        <Lock size={10} /> Admin
+                      </span>
+                    )}
                   </button>
 
                   <button
@@ -292,8 +306,51 @@ export const Navbar: React.FC<NavbarProps> = ({
                     <Users size={14} className="text-teal-400" />
                     <span>Senarai Responder</span>
                   </button>
+
+                  <div className="border-t border-slate-800 my-1 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenDropdown(null);
+                        onLogout();
+                      }}
+                      className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold text-rose-300 hover:bg-rose-950/60 hover:text-rose-200 transition-colors"
+                    >
+                      <LogOut size={14} />
+                      <span>Log Keluar ({authSession.role})</span>
+                    </button>
+                  </div>
                 </div>
               )}
+            </div>
+
+            {/* 8. Role Badge & Quick Logout */}
+            <div className="flex items-center gap-1.5 pl-1.5 ml-1 border-l border-slate-800">
+              <span
+                title={authSession.identifier}
+                className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-xl text-[11px] font-bold border ${
+                  authSession.role === 'ADMIN'
+                    ? 'bg-indigo-950/70 text-indigo-200 border-indigo-500/40'
+                    : 'bg-slate-800 text-emerald-300 border-slate-700'
+                }`}
+              >
+                {authSession.role === 'ADMIN' ? (
+                  <ShieldCheck size={13} className="text-indigo-400" />
+                ) : (
+                  <Radio size={12} className="text-emerald-400" />
+                )}
+                <span>{authSession.role}</span>
+              </span>
+
+              <button
+                type="button"
+                onClick={onLogout}
+                title="Log Keluar"
+                aria-label="Log Keluar"
+                className="p-2 rounded-xl text-slate-400 hover:text-rose-300 hover:bg-slate-800 transition-colors"
+              >
+                <LogOut size={15} />
+              </button>
             </div>
           </nav>
 
@@ -325,13 +382,19 @@ export const Navbar: React.FC<NavbarProps> = ({
         </div>
       </div>
 
-      {/* Sub-bar showing shift & date */}
-      <div className="bg-slate-950 px-4 py-1 flex items-center justify-between text-[11px] text-slate-400 border-t border-slate-800/80">
-        <div className="flex items-center gap-1 truncate">
-          <Calendar size={11} className="text-rose-400 shrink-0" />
-          <span>{formattedDate}</span>
+      {/* Sub-bar showing shift, date & active user */}
+      <div className="bg-slate-950 px-4 py-1 flex items-center justify-between text-[11px] text-slate-400 border-t border-slate-800/80 gap-2">
+        <div className="flex items-center gap-2 truncate">
+          <span className="flex items-center gap-1 truncate">
+            <Calendar size={11} className="text-rose-400 shrink-0" />
+            <span>{formattedDate}</span>
+          </span>
+          <span className="hidden sm:inline text-slate-700">•</span>
+          <span className="hidden sm:inline truncate text-slate-300 font-medium">
+            {authSession.role === 'ADMIN' ? `Admin: ${authSession.identifier}` : `Akaun: Staf MECC (${authSession.identifier})`}
+          </span>
         </div>
-        <div className="flex items-center gap-1 font-mono tabular-nums">
+        <div className="flex items-center gap-1 font-mono tabular-nums shrink-0">
           <Clock size={11} className="text-amber-400 shrink-0" />
           <span>Shift {shift} ({SHIFT_DETAILS[shift]?.time})</span>
         </div>
@@ -461,9 +524,14 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <button
                   type="button"
                   onClick={() => handleSelectTab('settings')}
-                  className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-slate-200 hover:bg-slate-800"
+                  className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-slate-200 hover:bg-slate-800"
                 >
                   <span>• Tetapan Sistem</span>
+                  {authSession.role !== 'ADMIN' && (
+                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-950 text-indigo-300">
+                      Admin
+                    </span>
+                  )}
                 </button>
                 <button
                   type="button"
@@ -474,6 +542,24 @@ export const Navbar: React.FC<NavbarProps> = ({
                 </button>
               </div>
             )}
+          </div>
+
+          {/* Mobile User Session & Logout */}
+          <div className="pt-2 border-t border-slate-800 flex items-center justify-between gap-2">
+            <div className="text-[11px] text-slate-300 truncate">
+              <span className="font-bold text-white">{authSession.role}</span> • {authSession.identifier}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onLogout();
+              }}
+              className="px-3 py-1.5 rounded-xl bg-rose-950/80 border border-rose-500/40 text-rose-200 text-xs font-bold flex items-center gap-1.5 shrink-0"
+            >
+              <LogOut size={13} />
+              <span>Log Keluar</span>
+            </button>
           </div>
         </div>
       )}

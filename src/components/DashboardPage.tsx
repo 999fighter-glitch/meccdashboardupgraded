@@ -139,9 +139,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
       let pppDisplay = 'Belum Ditugaskan';
       if (team.id === 'stjohn4') {
-        const n1 = st?.manualName1 || 'AFIQ';
-        const n2 = st?.manualName2 || 'YONG';
-        pppDisplay = `St. John: ${n1} & ${n2}`;
+        const n1 = st?.manualName1?.trim() || '';
+        const n2 = st?.manualName2?.trim() || '';
+        const names = [n1, n2].filter(Boolean);
+        pppDisplay = names.length > 0 ? `St. John: ${names.join(' & ')}` : 'Belum Ditugaskan';
       } else if (st?.isOthersPpp && st.customPppName) {
         pppDisplay = `PPP: ${st.customPppName}`;
       } else if (st?.pppId) {
@@ -262,8 +263,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       setFormPozPppId(st?.pppId || '');
       setFormPozCustomPpp(st?.customPppName || '');
       setFormPozIsOthers(st?.isOthersPpp || false);
-      setFormPozManual1(st?.manualName1 || (item.id === 'stjohn4' ? 'AFIQ' : ''));
-      setFormPozManual2(st?.manualName2 || (item.id === 'stjohn4' ? 'YONG' : ''));
+      setFormPozManual1(st?.manualName1 ?? '');
+      setFormPozManual2(st?.manualName2 ?? '');
     } else {
       const st = item.rawMeccStatus;
       const t = item.rawTeam as MeccTeam;
@@ -1220,7 +1221,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   <span className="text-slate-500">Petugas PPP/Crew:</span>
                   <span className="font-bold text-slate-900 text-right">
                     {editingItem.id === 'stjohn4' 
-                      ? `St. John: ${formPozManual1 || 'AFIQ'} & ${formPozManual2 || 'YONG'}`
+                      ? ([formPozManual1.trim(), formPozManual2.trim()].filter(Boolean).length > 0
+                          ? `St. John: ${[formPozManual1.trim(), formPozManual2.trim()].filter(Boolean).join(' & ')}`
+                          : 'Belum dipilih')
                       : formPozIsOthers 
                         ? (formPozCustomPpp || 'Lain-lain')
                         : (allPPPList.find(p => p.id === formPozPppId)?.name || 'Belum dipilih')

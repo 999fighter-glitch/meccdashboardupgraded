@@ -808,6 +808,22 @@ export const CaseLogManager: React.FC<CaseLogManagerProps> = ({
     return { total, responding, htarBusy, htarFree };
   }, [caseLogs, activeCaseByTeamId]);
 
+  const renderHighlightedCallCard = (text: string) => {
+    const query = callCardColumnFilter.trim();
+    if (!query || !text) return text;
+    const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const parts = text.split(new RegExp(`(${escaped})`, 'gi'));
+    return parts.map((part, idx) =>
+      part.toLowerCase() === query.toLowerCase() ? (
+        <mark key={idx} className="bg-amber-200 text-slate-950 px-0.5 rounded font-black">
+          {part}
+        </mark>
+      ) : (
+        <React.Fragment key={idx}>{part}</React.Fragment>
+      )
+    );
+  };
+
   return (
     <div className="space-y-6 pb-20 max-w-7xl mx-auto">
       <datalist id="caselog-responder-list">
@@ -863,9 +879,9 @@ export const CaseLogManager: React.FC<CaseLogManagerProps> = ({
           </div>
         </div>
 
-        {/* Tabbed Link View Switcher */}
-        <div className="mt-5 pt-4 border-t border-slate-700/60 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5 bg-slate-950/50 p-1.5 rounded-2xl border border-slate-700/70">
+        {/* Tabbed Link View Switcher + Quick 'No. Call Card' Lookup */}
+        <div className="mt-5 pt-4 border-t border-slate-700/60 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-1.5 bg-slate-950/50 p-1.5 rounded-2xl border border-slate-700/70 w-fit">
             <button
               type="button"
               onClick={() => setSubTab('team_respond')}
@@ -912,8 +928,47 @@ export const CaseLogManager: React.FC<CaseLogManagerProps> = ({
             </button>
           </div>
 
-          <div className="text-[11px] text-slate-400 font-mono tabular-nums">
-            {formattedDate} • Shif {shift} ({SHIFT_DETAILS[shift].time})
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 w-full xl:w-auto">
+            {/* Quick 'No. Call Card' Search Bar accessible from anywhere in Case Log Manager */}
+            <div className="relative flex-1 sm:w-80">
+              <Search
+                size={14}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-indigo-300 pointer-events-none"
+              />
+              <input
+                type="text"
+                aria-label="Cari No. Call Card"
+                value={callCardColumnFilter}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setCallCardColumnFilter(val);
+                  if (val.trim() && subTab !== 'history') {
+                    setSubTab('history');
+                  }
+                }}
+                placeholder="Cari No. Call Card (cth: KCH0466)..."
+                className="w-full pl-8 pr-20 py-2 bg-slate-950/70 hover:bg-slate-950/90 focus:bg-slate-950 border border-slate-600/80 focus:border-emerald-400 rounded-xl font-mono text-xs text-white placeholder:font-sans placeholder:text-slate-400 focus:ring-2 focus:ring-emerald-500/30 focus:outline-none transition-all"
+              />
+              {callCardColumnFilter.trim() && (
+                <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-mono text-[10px] font-bold tabular-nums">
+                    {filteredHistory.length}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCallCardColumnFilter('')}
+                    title="Kosongkan carian No. Call Card"
+                    className="p-0.5 rounded text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                  >
+                    <X size={13} />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="text-[11px] text-slate-400 font-mono tabular-nums whitespace-nowrap">
+              {formattedDate} • Shif {shift} ({SHIFT_DETAILS[shift].time})
+            </div>
           </div>
         </div>
       </div>
@@ -1186,6 +1241,14 @@ export const CaseLogManager: React.FC<CaseLogManagerProps> = ({
                         <td className="py-3.5 px-3.5 align-top text-right">
                           {c ? (
                             <div className="inline-flex items-center justify-end gap-1">
+                              <button
+                                type="button"
+                                onClick={() => setViewingCase(c)}
+                                title="Lihat rekod penuh pesakit"
+                                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition-colors"
+                              >
+                                <Eye size={13} />
+                              </button>
                               <a
                                 href={`https://api.whatsapp.com/send?text=${encodeURIComponent(buildDispatchWhatsAppText(c))}`}
                                 target="_blank"
@@ -1589,42 +1652,90 @@ export const CaseLogManager: React.FC<CaseLogManagerProps> = ({
       {/* ===================================================================== */}
       {subTab === 'history' && (
         <div className="space-y-4">
-          {/* Search & Triage Filter Bar */}
-          <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-sm flex flex-col md:flex-row items-center justify-between gap-3">
-            <div className="relative w-full md:w-80">
-              <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Cari Call Card, lokasi, pasukan, responder..."
-                className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
-              />
-            </div>
+          {/* Search & Filter Toolbar (Dedicated 'No. Call Card' Search + General Search + Status/Triage) */}
+          <div className="bg-white rounded-2xl p-4 border border-slate-200/90 shadow-sm space-y-3">
+            <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+              {/* Primary Dedicated 'No. Call Card' Search Bar */}
+              <div className="relative flex-1 lg:max-w-md">
+                <div className="absolute left-3 top-1/2 -translate-y-1/2 flex items-center gap-1.5 pointer-events-none">
+                  <Search size={15} className="text-indigo-600" />
+                  <span className="text-[10px] font-black uppercase tracking-wider text-indigo-700 bg-indigo-50 border border-indigo-200/80 px-1.5 py-0.5 rounded">
+                    No. Call Card
+                  </span>
+                </div>
+                <input
+                  type="text"
+                  aria-label="Tapis log mengikut No. Call Card"
+                  value={callCardColumnFilter}
+                  onChange={(e) => setCallCardColumnFilter(e.target.value)}
+                  placeholder="cth: KCH0466 / HTAR-20261103 / 000004..."
+                  className="w-full pl-32 pr-20 py-2.5 bg-indigo-50/40 hover:bg-indigo-50/70 focus:bg-white border border-indigo-200 focus:border-indigo-500 rounded-xl font-mono text-xs font-bold text-slate-900 placeholder:font-sans placeholder:font-normal placeholder:text-slate-400 focus:ring-2 focus:ring-indigo-500/25 focus:outline-none transition-all"
+                />
+                {callCardColumnFilter.trim() && (
+                  <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                    <span className="px-1.5 py-0.5 rounded-md bg-indigo-600 text-white font-mono text-[10px] font-bold tabular-nums">
+                      {filteredHistory.length} rekod
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setCallCardColumnFilter('')}
+                      title="Padam tapisan No. Call Card"
+                      className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                )}
+              </div>
 
-            <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
-              <select
-                value={stateFilter}
-                onChange={(e) => setStateFilter(e.target.value as 'ALL' | 'RESPONDING' | 'COMPLETED')}
-                className="py-1.5 px-3 bg-slate-100 text-slate-700 rounded-xl text-xs font-bold cursor-pointer"
-              >
-                <option value="ALL">Semua Status ({caseLogs.length})</option>
-                <option value="RESPONDING">Sedang Respon</option>
-                <option value="COMPLETED">Selesai</option>
-              </select>
+              {/* Secondary General Search & Status/Triage Filters */}
+              <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2">
+                <div className="relative flex-1 sm:w-64">
+                  <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Lokasi, aduan, pasukan, responder..."
+                    className="w-full pl-8 pr-8 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:bg-white focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      title="Kosongkan carian umum"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                </div>
 
-              <select
-                value={triageFilter}
-                onChange={(e) => setTriageFilter(e.target.value as 'ALL' | CaseTriageType)}
-                className="py-1.5 px-3 bg-slate-100 text-slate-700 rounded-xl text-xs font-bold cursor-pointer"
-              >
-                <option value="ALL">Semua Triage</option>
-                {CASE_TRIAGE_OPTIONS.map((t) => (
-                  <option key={t} value={t}>
-                    {CASE_TRIAGE_CONFIG[t].label}
-                  </option>
-                ))}
-              </select>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={stateFilter}
+                    onChange={(e) => setStateFilter(e.target.value as 'ALL' | 'RESPONDING' | 'COMPLETED')}
+                    className="py-2 px-3 bg-slate-100 text-slate-700 rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    <option value="ALL">Semua Status ({caseLogs.length})</option>
+                    <option value="RESPONDING">Sedang Respon</option>
+                    <option value="COMPLETED">Selesai</option>
+                  </select>
+
+                  <select
+                    value={triageFilter}
+                    onChange={(e) => setTriageFilter(e.target.value as 'ALL' | CaseTriageType)}
+                    className="py-2 px-3 bg-slate-100 text-slate-700 rounded-xl text-xs font-bold cursor-pointer"
+                  >
+                    <option value="ALL">Semua Triage</option>
+                    {CASE_TRIAGE_OPTIONS.map((t) => (
+                      <option key={t} value={t}>
+                        {CASE_TRIAGE_CONFIG[t].label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -1821,11 +1932,16 @@ export const CaseLogManager: React.FC<CaseLogManagerProps> = ({
 
                           <td className="py-3.5 px-3 align-top">
                             <span className="font-mono tabular-nums font-bold text-slate-900 break-all block">
-                              {item.callCardNo}
+                              {renderHighlightedCallCard(item.callCardNo)}
                             </span>
-                            <span className="text-[10px] font-mono tabular-nums text-slate-500">
+                            <span className="text-[10px] font-mono tabular-nums text-slate-500 block">
                               {item.callTime} • Shif {item.shift}
                             </span>
+                            {item.patientInfo && (
+                              <span className="inline-flex items-center gap-1 mt-1 px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">
+                                <User size={10} /> {item.patientInfo}
+                              </span>
+                            )}
                           </td>
 
                           <td className="py-3.5 px-3 align-top">
@@ -1954,13 +2070,47 @@ export const CaseLogManager: React.FC<CaseLogManagerProps> = ({
                 <div>
                   <span className="text-[10px] font-bold text-slate-400 uppercase block">Event Code & Triage</span>
                   <span className="font-mono font-black text-indigo-700">
-                    {viewingCase.eventCode} • {getTriageDisplayText(viewingCase.triage, viewingCase.customTriage)}
+                    {viewingCase.eventCode}{viewingCase.priority ? ` (${viewingCase.priority})` : ''} • {getTriageDisplayText(viewingCase.triage, viewingCase.customTriage)}
                   </span>
                 </div>
                 <div className="col-span-2">
                   <span className="text-[10px] font-bold text-slate-400 uppercase block">Lokasi</span>
                   <span className="font-bold text-slate-900">{viewingCase.location}</span>
                 </div>
+                {(viewingCase.patientInfo || viewingCase.callerName || viewingCase.callerPhone) && (
+                  <>
+                    {viewingCase.patientInfo && (
+                      <div>
+                        <span className="text-[10px] font-bold text-slate-400 uppercase block">Maklumat Pesakit</span>
+                        <span className="font-bold text-slate-800">{viewingCase.patientInfo}</span>
+                      </div>
+                    )}
+                    {(viewingCase.callerName || viewingCase.callerPhone) && (
+                      <div>
+                        <span className="text-[10px] font-bold text-slate-400 uppercase block">Pemanggil</span>
+                        <span className="font-semibold text-slate-800">
+                          {[viewingCase.callerName, viewingCase.callerPhone].filter(Boolean).join(' • ')}
+                        </span>
+                      </div>
+                    )}
+                  </>
+                )}
+                {(viewingCase.complaint || viewingCase.vitalsNote) && (
+                  <div className="col-span-2 pt-2 border-t border-slate-200/80 space-y-1">
+                    {viewingCase.complaint && (
+                      <div>
+                        <span className="text-[10px] font-bold text-slate-400 uppercase block">Aduan Utama</span>
+                        <span className="font-bold text-rose-700">{viewingCase.complaint}</span>
+                      </div>
+                    )}
+                    {viewingCase.vitalsNote && (
+                      <div>
+                        <span className="text-[10px] font-bold text-slate-400 uppercase block">Vitals / Penerangan</span>
+                        <span className="font-mono text-[11px] text-slate-700">{viewingCase.vitalsNote}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {viewingCase.rawSummary && (
